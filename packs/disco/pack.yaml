@@ -1,0 +1,11 @@
+id: disco
+name:
+  da: Disco
+  en: Disco
+  sv: Disco
+  de: Disco
+audience: all
+kids: false
+difficulty: medium
+version: 1
+shared: true

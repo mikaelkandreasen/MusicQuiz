@@ -1,0 +1,11 @@
+id: mgp
+name:
+  da: Børnenes MGP
+  en: "Children's Grand Prix (Børnenes MGP)"
+  sv: Børnenes MGP (barnens melodifestival)
+  de: Børnenes MGP (Kinder-Grand-Prix)
+audience: kids
+kids: true
+difficulty: medium
+version: 1
+shared: true

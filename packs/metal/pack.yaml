@@ -1,0 +1,11 @@
+id: metal
+name:
+  da: Metal
+  en: Metal
+  sv: Metal
+  de: Metal
+audience: all
+kids: false
+difficulty: hard
+version: 1
+shared: true

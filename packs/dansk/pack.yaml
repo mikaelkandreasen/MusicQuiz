@@ -1,0 +1,11 @@
+id: dansk
+name:
+  da: Dansk
+  en: Danish hits
+  sv: Danska hits
+  de: Dänische Hits
+audience: all
+kids: false
+difficulty: medium
+version: 1
+shared: true

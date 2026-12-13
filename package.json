@@ -1,0 +1,16 @@
+{
+  "name": "musicquiz",
+  "version": "0.1.0",
+  "description": "MusicQuiz: selvhostet musikquiz i browseren, med Hitster-lignende tidslinje og musikbingo",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "pack:validate": "node scripts/pack-validate.js",
+    "pack:build": "node scripts/pack-build.js"
+  }
+}

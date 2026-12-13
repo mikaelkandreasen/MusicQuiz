@@ -1,0 +1,11 @@
+id: demo
+name:
+  da: Demo (kun test)
+  en: Demo (test only)
+  sv: Demo (endast test)
+  de: Demo (nur Test)
+audience: kids
+kids: true
+difficulty: easy
+version: 1
+shared: true

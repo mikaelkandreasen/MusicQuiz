@@ -1,0 +1,27 @@
+/* SAEM designtokens. Farver og skrifter følger SAEM-startpakken. */
+@font-face { font-family: "SAEM Normal"; src: url("/fonts/SAEM-Normal-Regular.woff") format("woff"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "SAEM Normal"; src: url("/fonts/SAEM-Normal-Bold.woff") format("woff"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "SAEM Normal"; src: url("/fonts/SAEM-Normal-Italic.woff") format("woff"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "SAEM Hand"; src: url("/fonts/SAEM-Hand.woff") format("woff"); font-weight: 400; font-style: normal; font-display: swap; }
+
+:root {
+  --navy: #0B1F3A;
+  --guld: #C9A66B;
+  --guld-moerk: #8A6A2F; /* kun stor tekst (kontrast 4,6 på sten) */
+  --sten: #F7F6F2;
+  --sand: #EDEBE3;
+  --skifer: #33445E;
+  --blaa: #5A6B85;       /* sekundær tekst, kontrast 5,0 på sten */
+  --streg: #CFCBBD;      /* kun streger, aldrig tekst */
+  --ok: #1D6B4A;
+  --fejl: #9B2C2C;
+  --font-head: "SAEM Normal", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-hand: "SAEM Hand", "SAEM Normal", system-ui, sans-serif;
+  --r: 12px;
+  --tap: 48px;
+  --gap: 16px;
+  /* Holdfarver: Okabe-Ito, farveblindesikre. Bruges kun sammen med symbol og navn. */
+  --t1: #E69F00; --t2: #56B4E9; --t3: #009E73; --t4: #F0E442;
+  --t5: #0072B2; --t6: #D55E00; --t7: #CC79A7; --t8: #444444;
+}

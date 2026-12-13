@@ -1,0 +1,11 @@
+id: fodboldsange
+name:
+  da: Fodboldsange
+  en: Football anthems
+  sv: Fotbollslåtar
+  de: Fußball-Hymnen
+audience: kids
+kids: true
+difficulty: easy
+version: 1
+shared: true

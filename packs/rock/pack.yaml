@@ -1,0 +1,11 @@
+id: rock
+name:
+  da: Rock
+  en: Rock
+  sv: Rock
+  de: Rock
+audience: all
+kids: false
+difficulty: medium
+version: 1
+shared: true

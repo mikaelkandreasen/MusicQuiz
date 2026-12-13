@@ -1,0 +1,9 @@
+{
+  "name": "MusicQuiz",
+  "short_name": "MusicQuiz",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F6F2",
+  "theme_color": "#0B1F3A",
+  "icons": [{ "src": "/theme/logo/SAEM_ikon_navy.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
