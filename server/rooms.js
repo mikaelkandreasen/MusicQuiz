@@ -42,6 +42,8 @@ class Room {
     this.dbTeams = new Map();
     this.pairSvg = null;
     this.joinSvg = null;
+    this.players = new Set();
+    this.audioKey = null;
     if (this.solo) this.teams.push({ id: this.nextTeamId++, name: 'Solo', token: null });
   }
 
@@ -78,10 +80,13 @@ class Room {
       for (const t of p.tracks) {
         if (!isPlayable(t, { allowSeed })) continue;
         if (t.explicit && !allowExplicit) continue;
-        if (seen.has(t.spotify_id) || seen.has(t.id)) continue;
-        seen.add(t.spotify_id);
+        const hasAudio = Boolean(t.audio) && this.mgr.audioExists(t.audio);
+        if (!hasAudio && !/^[A-Za-z0-9]{22}$/.test(t.spotify_id || '')) continue;
+        const key = t.spotify_id || t.audio;
+        if (seen.has(key) || seen.has(t.id)) continue;
+        seen.add(key);
         seen.add(t.id);
-        pool.push({ id: t.id, spotify: t.spotify_id, artist: t.artist, title: t.title, year: t.year });
+        pool.push({ id: t.id, spotify: t.spotify_id || '', audio: hasAudio ? t.audio : '', clip: t.clip_start || 0, artist: t.artist, title: t.title, year: t.year });
       }
     }
     return pool;
@@ -129,7 +134,9 @@ class Room {
       this.timer = setTimeout(() => this.tick(), Math.max(0, g.turn.deadline - Date.now()) + 30);
     }
     this.refreshQr();
+    this.syncAudio();
     this.broadcast();
+    this.mgr.persist(this);
   }
 
   tick() {
@@ -154,6 +161,10 @@ class Room {
       return;
     }
     if (this.qrCache && this.qrCache.id === id && this.qrCache.shows === shows) return;
+    if (this.g.tracks[id].audio && !this.g.tracks[id].spotify) {
+      this.qrCache = { id, shows, svg: null, audio: true };
+      return;
+    }
     const sp = spotifyUrl(this.g.tracks[id].spotify);
     let text = sp;
     if (this.mode === 'scan') {
@@ -162,6 +173,39 @@ class Room {
       text = `${this.baseUrl}/t/${tk}`;
     }
     this.qrCache = { id, shows, svg: qr.toSvg(text, { label: 'QR-kode til afspillertelefonen' }) };
+  }
+
+  // Det nummer, der må spille lige nu (også under afsløring), eller null
+  audioTrackId() {
+    const g = this.g;
+    if (!g || g.over) return null;
+    if (g.type === 'timeline') return g.turn ? g.turn.trackId : null;
+    return g.cur ? g.cur.trackId : null;
+  }
+
+  audioListeners() {
+    const l = [...this.players];
+    if (this.mode === 'direct') for (const s of this.sockets) if (s.ctx.role === 'host') l.push(s);
+    return l;
+  }
+
+  audioMsg() {
+    const id = this.audioTrackId();
+    const tr = id && this.g.tracks[id];
+    if (!tr || !tr.audio) return { t: 'audio', op: 'stop', key: null };
+    const shows = this.g.type === 'timeline' ? this.g.turn?.qrShows : this.g.cur?.qrShows;
+    return { t: 'audio', op: 'play', key: `${id}:${shows}`, url: `/a/${this.mgr.audioToken(this.code, tr.audio)}`, start: tr.clip || 0 };
+  }
+
+  // Send kun, når nummeret eller "afspil igen"-tælleren har ændret sig
+  syncAudio(force = false) {
+    const id = this.audioTrackId();
+    const tr = id && this.g?.tracks[id];
+    const key = tr && tr.audio ? `${id}:${this.g.type === 'timeline' ? this.g.turn?.qrShows : this.g.cur?.qrShows}` : null;
+    if (!force && key === this.audioKey) return;
+    this.audioKey = key;
+    const msg = JSON.stringify(this.audioMsg());
+    for (const s of this.audioListeners()) if (!s.closed) s.send(msg);
   }
 
   pairDevice() {
@@ -228,7 +272,8 @@ class Room {
       game: this.g ? engine.view(this.g, { teamId, host }) : null,
     };
     if (host) {
-      out.host = { paired: this.devices.size > 0, joinUrl: this.joinUrl, packs: this.packIds };
+      const curId = this.audioTrackId();
+      out.host = { paired: this.devices.size > 0, players: this.players.size, joinUrl: this.joinUrl, packs: this.packIds, audio: Boolean(curId && this.g.tracks[curId].audio), hasAudio: this.hasAudioTracks() };
       if (this.phase === 'lobby') {
         this.joinSvg = this.joinSvg || qr.toSvg(this.joinUrl, { label: 'QR-kode til at deltage' });
         out.host.joinQr = this.joinSvg;
@@ -242,7 +287,33 @@ class Room {
     return JSON.stringify(out);
   }
 
+  hasAudioTracks() {
+    if (this.g) return Object.values(this.g.tracks).some((t) => t.audio);
+    // I lobbyen er spillet ikke bygget endnu: kig i pakkerne (tallet gemmes, så broadcast er billig)
+    if (this._hasAudio === undefined) this._hasAudio = this.buildPool().some((x) => x.audio);
+    return this._hasAudio;
+  }
+
+  // ---- Gem og genskab (spil overlever genstart) ----
+  serialize() {
+    return JSON.stringify({
+      code: this.code, hostId: this.hostId, type: this.type, packIds: this.packIds, mode: this.mode, solo: this.solo, turnSeconds: this.turnSeconds,
+      baseUrl: this.baseUrl, phase: this.phase, teams: this.teams, nextTeamId: this.nextTeamId, g: this.g, pairToken: this.pairToken,
+      devices: [...this.devices], gameId: this.gameId, dbTeams: [...this.dbTeams], lastActive: this.lastActive,
+    });
+  }
+
+  static restore(mgr, json) {
+    const d = JSON.parse(json);
+    const r = new Room(mgr, { code: d.code, hostId: d.hostId, type: d.type, packIds: d.packIds, mode: d.mode, solo: d.solo, turnSeconds: d.turnSeconds, baseUrl: d.baseUrl });
+    Object.assign(r, { phase: d.phase, teams: d.teams, nextTeamId: d.nextTeamId, g: d.g, pairToken: d.pairToken, devices: new Set(d.devices), gameId: d.gameId, dbTeams: new Map(d.dbTeams), lastActive: d.lastActive });
+    if (r.g && r.g.turn && r.g.turn.phase === 'placing') r.tick(); // tiden kan være løbet ud under nedetiden
+    r.refreshQr();
+    return r;
+  }
+
   broadcast() {
+    this.mgr.persist(this);
     for (const s of this.sockets) if (!s.closed) s.send(this.stateFor(s));
   }
 
@@ -251,19 +322,72 @@ class Room {
     if (this.gameId && this.phase !== 'over' && this.g) {
       this.mgr.store.endGame(this.gameId, null, this.g.teams.map((t) => [this.dbTeams.get(t.id), this.scoreOf(t)]));
     }
-    for (const s of this.sockets) s.close(1001);
+    for (const s of [...this.sockets, ...this.players]) s.close(1001);
   }
 }
 
 class RoomManager {
-  constructor({ store, getPack, settings }) {
+  constructor({ store, getPack, settings, audioFiles = () => true }) {
     this.store = store;
+    this.audioFiles = audioFiles;
+    this.audioTokens = new Map();
     this.getPack = getPack;
     this.settings = settings;
     this.rooms = new Map();
     this.trackTokens = new Map();
     this.sweeper = setInterval(() => this.sweep(), 5 * 60 * 1000);
     this.sweeper.unref();
+  }
+
+  audioExists(name) { return this.audioFiles(name); }
+
+  audioToken(code, name) {
+    const tk = token(16);
+    this.audioTokens.set(tk, { room: code, name, exp: Date.now() + 3 * 3600 * 1000 });
+    return tk;
+  }
+
+  // Tilladt, hvis enheden er parret til rummet, eller hvis det er rummets vært
+  useAudioToken(tk, deviceCookie, user) {
+    const e = this.audioTokens.get(tk);
+    if (!e || e.exp < Date.now()) return { error: 'expired' };
+    const room = this.rooms.get(e.room);
+    if (!room) return { error: 'no_room' };
+    const okHost = user && (user.id === room.hostId || user.role === 'owner');
+    if (!okHost && !room.hasDevice(deviceCookie)) return { error: 'not_paired' };
+    return { name: e.name };
+  }
+
+  persist(room) {
+    clearTimeout(room.saveTimer);
+    room.saveTimer = setTimeout(() => { try { this.store.saveRoom(room.code, room.serialize()); } catch (e) { console.error('Kunne ikke gemme spil:', e.message); } }, 400);
+    room.saveTimer.unref?.();
+  }
+
+  load() {
+    let n = 0;
+    for (const row of this.store.loadRooms()) {
+      try {
+        const r = Room.restore(this, row.json);
+        this.rooms.set(r.code, r);
+        if (r.g) r.afterChange();
+        n++;
+      } catch (e) {
+        console.error(`Spil ${row.code} kunne ikke genskabes: ${e.message}`);
+        this.store.dropRoom(row.code);
+      }
+    }
+    return n;
+  }
+
+  closeRoom(code) {
+    const r = this.rooms.get(code);
+    if (!r) return false;
+    clearTimeout(r.saveTimer);
+    r.close();
+    this.rooms.delete(code);
+    this.store.dropRoom(code);
+    return true;
   }
 
   create(hostId, opts) {
@@ -296,16 +420,28 @@ class RoomManager {
     const now = Date.now();
     for (const [code, r] of this.rooms) {
       if (now - r.lastActive > IDLE_MS) {
-        r.close();
-        this.rooms.delete(code);
+        this.closeRoom(code);
       }
     }
     for (const [k, v] of this.trackTokens) if (v.exp < now) this.trackTokens.delete(k);
+    for (const [k, v] of this.audioTokens) if (v.exp < now) this.audioTokens.delete(k);
     this.store.purgeSessions();
   }
 
   // Tilslut en socket efter 'hello'
   attach(sock, user, hello) {
+    if (hello.role === 'player') {
+      const dev = hello.device || '';
+      const r = this.get(String(dev).split('.')[0]);
+      if (!r || !r.hasDevice(dev)) return sock.send(JSON.stringify({ t: 'error', code: 'not_paired' }));
+      sock.ctx = { role: 'player', room: r.code };
+      r.players.add(sock);
+      sock.on('close', () => { r.players.delete(sock); r.broadcast(); });
+      sock.send(JSON.stringify({ t: 'paired', code: r.code, phase: r.phase }));
+      sock.send(JSON.stringify(r.audioMsg()));
+      r.audioKey = r.audioMsg().key;
+      return r.broadcast();
+    }
     const room = this.get(hello.code);
     if (!room) return sock.send(JSON.stringify({ t: 'error', code: 'no_room' }));
     if (hello.role === 'host') {
@@ -317,11 +453,23 @@ class RoomManager {
       sock.ctx = { role: 'team', teamId: team.id, room: room.code };
     }
     room.sockets.add(sock);
+    if (sock.ctx.role === 'host' && room.mode === 'direct') sock.send(JSON.stringify(room.audioMsg()));
     sock.on('close', () => {
       room.sockets.delete(sock);
       room.broadcast();
     });
     return room.broadcast();
+  }
+
+  // Ved nedlukning: gem alle spil, og luk forbindelser uden at afslutte spillene
+  shutdown() {
+    clearInterval(this.sweeper);
+    for (const r of this.rooms.values()) {
+      clearTimeout(r.timer);
+      clearTimeout(r.saveTimer);
+      try { this.store.saveRoom(r.code, r.serialize()); } catch { /* ok */ }
+      for (const s of [...r.sockets, ...r.players]) s.close(1001);
+    }
   }
 
   closeAll() {

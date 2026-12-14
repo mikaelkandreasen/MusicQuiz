@@ -6,7 +6,7 @@ MusicQuiz is a music quiz for one to eight teams. One host runs the game, and ev
 
 1. The host logs in and chooses the game type, music packs and time per turn.
 2. Each team scans the join code on the host screen and picks a team name.
-3. The host pairs a **player phone** by scanning the pairing code with the phone's camera. The phone needs Spotify and a Premium login.
+3. The host pairs a **player phone** by scanning the pairing code with the phone's camera. The phone needs Spotify and a Premium login. If the pack uses local mp3 files, tap **Enable sound** once on the player phone and the music plays there without scanning.
 4. The host presses start.
 
 ## Timeline

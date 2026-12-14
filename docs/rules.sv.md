@@ -6,7 +6,7 @@ MusicQuiz är ett musikquiz för ett till åtta lag. En värd styr spelet, och v
 
 1. Värden loggar in och väljer speltyp, musikpaket och tid per tur.
 2. Varje lag scannar anslutningskoden på värdens skärm och väljer ett lagnamn.
-3. Värden parar en **spelartelefon** genom att scanna parkopplingskoden med telefonens kamera. Telefonen behöver Spotify och ett Premium-konto.
+3. Värden parar en **spelartelefon** genom att scanna parkopplingskoden med telefonens kamera. Telefonen behöver Spotify och ett Premium-konto. Om paketet består av lokala mp3-filer trycker du en gång på **Aktivera ljud** på spelartelefonen, och musiken spelas där utan scanning.
 4. Värden trycker på start.
 
 ## Tidslinje

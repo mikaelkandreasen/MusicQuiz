@@ -2,7 +2,7 @@
 FROM node:24-alpine
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
 WORKDIR /app
-COPY --chown=node:node package.json LICENSE ./
+COPY --chown=node:node package.json LICENSE CHANGELOG.md ./
 COPY --chown=node:node server ./server
 COPY --chown=node:node public ./public
 COPY --chown=node:node packs ./packs

@@ -1,6 +1,6 @@
 {
   "name": "musicquiz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MusicQuiz: selvhostet musikquiz i browseren, med Hitster-lignende tidslinje og musikbingo",
   "license": "MIT",
   "private": true,

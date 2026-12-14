@@ -5,7 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const LANGS = ['da', 'en', 'sv', 'de'];
-const COLUMNS = ['spotify_id', 'isrc', 'artist', 'title', 'year', 'year_source', 'explicit', 'flag'];
+const COLUMNS = ['spotify_id', 'isrc', 'artist', 'title', 'year', 'year_source', 'explicit', 'flag', 'audio', 'clip_start'];
+const AUDIO_RE = /^[a-f0-9]{24}\.mp3$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 const MAX_TRACKS = 2000;
@@ -116,6 +117,8 @@ function parseTracks(csv) {
       year_source: cleanText(get('year_source'), 20),
       explicit: get('explicit').toLowerCase() === 'yes' || get('explicit') === '1',
       flag: cleanText(get('flag'), 40),
+      audio: get('audio'),
+      clip_start: get('clip_start') ? Number(get('clip_start')) : 0,
     };
     t.id = trackId(t);
     tracks.push(t);
@@ -126,14 +129,14 @@ function parseTracks(csv) {
 function tracksToCsv(tracks) {
   const lines = [COLUMNS.join(',')];
   for (const t of tracks) {
-    lines.push([t.spotify_id, t.isrc, t.artist, t.title, t.year ?? '', t.year_source, t.explicit ? 'yes' : '', t.flag].map(csvField).join(','));
+    lines.push([t.spotify_id, t.isrc, t.artist, t.title, t.year ?? '', t.year_source, t.explicit ? 'yes' : '', t.flag, t.audio || '', t.clip_start || ''].map(csvField).join(','));
   }
   return lines.join('\n') + '\n';
 }
 
 const thisYear = () => new Date().getFullYear();
 const isPlayable = (t, { allowSeed = true } = {}) =>
-  SPOTIFY_ID.test(t.spotify_id || '') &&
+  (SPOTIFY_ID.test(t.spotify_id || '') || AUDIO_RE.test(t.audio || '')) &&
   Number.isInteger(t.year) && t.year >= 1900 && t.year <= thisYear() + 1 &&
   (allowSeed || t.year_source !== 'seed') && t.flag !== 'skip';
 
@@ -149,10 +152,13 @@ function validate(meta, tracks) {
     const where = `række ${i + 2} (${t.artist} - ${t.title})`;
     if (!t.artist || !t.title) errors.push(`${where}: kunstner og titel er påkrævet`);
     if (t.spotify_id && !SPOTIFY_ID.test(t.spotify_id)) errors.push(`${where}: spotify_id skal være 22 tegn`);
+    if (t.audio && !AUDIO_RE.test(t.audio)) errors.push(`${where}: ugyldigt lydfilnavn`);
+    const cs = t.clip_start ?? 0;
+    if (!Number.isFinite(cs) || cs < 0 || cs > 3600) errors.push(`${where}: ugyldigt startpunkt`);
     if (t.year !== null && (!Number.isInteger(t.year) || t.year < 1900 || t.year > thisYear() + 1)) errors.push(`${where}: ugyldigt årstal`);
     if (seen.has(t.id)) warnings.push(`${where}: dubletter`);
     seen.add(t.id);
-    if (!t.spotify_id) warnings.push(`${where}: mangler Spotify-link (udelades af spillet)`);
+    if (!t.spotify_id && !t.audio) warnings.push(`${where}: mangler Spotify-link eller lydfil (udelades af spillet)`);
     if (t.year === null) warnings.push(`${where}: mangler årstal (udelades af spillet)`);
   });
   const playable = tracks.filter((t) => isPlayable(t)).length;
@@ -218,4 +224,4 @@ function parseList(text) {
   return out;
 }
 
-module.exports = { LANGS, COLUMNS, ID_RE, SPOTIFY_ID, parseYaml, dumpYaml, parseCsv, parseTracks, tracksToCsv, validate, readPack, loadAll, writePack, isPlayable, trackId, parseList, cleanText };
+module.exports = { AUDIO_RE, LANGS, COLUMNS, ID_RE, SPOTIFY_ID, parseYaml, dumpYaml, parseCsv, parseTracks, tracksToCsv, validate, readPack, loadAll, writePack, isPlayable, trackId, parseList, cleanText };

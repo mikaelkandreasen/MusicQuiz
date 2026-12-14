@@ -1,5 +1,5 @@
 // WebSocket med automatisk genopkobling og tidsforskydning mod serverens ur.
-export function connect({ code, role, token, onState, onError, onStatus }) {
+export function connect({ code, role, token, onState, onError, onStatus, onMsg }) {
   let ws;
   let closed = false;
   let retry = 0;
@@ -15,11 +15,12 @@ export function connect({ code, role, token, onState, onError, onStatus }) {
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
-      if (m.t === 'state') onState(m, m.now - Date.now());
+      if (m.t === 'state') onState?.(m, m.now - Date.now());
       else if (m.t === 'error') {
-        if (['no_room', 'bad_token', 'forbidden'].includes(m.code)) closed = true;
+        if (['no_room', 'bad_token', 'forbidden', 'not_paired'].includes(m.code)) closed = true;
         onError?.(m);
-      } else onError?.(m);
+      } else if (onMsg) onMsg(m);
+      else onError?.(m);
     };
     ws.onclose = () => {
       onStatus?.(false);

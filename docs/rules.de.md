@@ -6,7 +6,7 @@ MusicQuiz ist ein Musikquiz für ein bis acht Teams. Ein Gastgeber leitet das Sp
 
 1. Der Gastgeber meldet sich an und wählt Spielart, Musikpakete und Zeit pro Runde.
 2. Jedes Team scannt den Beitrittscode auf dem Bildschirm des Gastgebers und wählt einen Teamnamen.
-3. Der Gastgeber koppelt ein **Abspielhandy**, indem er den Kopplungscode mit der Handykamera scannt. Das Handy braucht Spotify und ein Premium-Konto.
+3. Der Gastgeber koppelt ein **Abspielhandy**, indem er den Kopplungscode mit der Handykamera scannt. Das Handy braucht Spotify und ein Premium-Konto. Besteht das Paket aus lokalen mp3-Dateien, tippst du einmal auf **Ton aktivieren** auf dem Abspielhandy, und die Musik läuft dort ohne Scannen.
 4. Der Gastgeber drückt auf Start.
 
 ## Zeitleiste

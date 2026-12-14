@@ -28,11 +28,22 @@ const MIGRATIONS = [
      ms INTEGER, correct INTEGER NOT NULL, qr_shows INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
    CREATE INDEX turns_game ON turns(game_id);
    CREATE INDEX games_host ON games(host_id);`,
+  `CREATE TABLE feedback (
+     id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, kind TEXT NOT NULL, rating INTEGER,
+     liked TEXT NOT NULL DEFAULT '', improve TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '',
+     ctx TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '');
+   CREATE INDEX feedback_status ON feedback(status, created_at);
+   CREATE TABLE audit (
+     id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user_id INTEGER, email TEXT NOT NULL DEFAULT '',
+     action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+   CREATE INDEX audit_ts ON audit(ts);
+   CREATE TABLE rooms (code TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL);`,
 ];
+const SCHEMA_VERSION = MIGRATIONS.length;
 
 function open(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const file = dataDir === ':memory:' ? ':memory:' : path.join(dataDir, 'musicquiz.db');
+  const file = path.join(dataDir, 'musicquiz.db');
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const cur = db.prepare('PRAGMA user_version').get().user_version;
@@ -81,6 +92,21 @@ function makeStore(db) {
       q('UPDATE games SET ended_at = ?, winner_team = ? WHERE id = ?').run(Date.now(), winnerTeam ?? null, id);
       for (const [teamId, score] of scores) q('UPDATE teams SET score = ? WHERE id = ?').run(score, teamId);
     },
+    dropUserSessions: (userId) => q('DELETE FROM sessions WHERE user_id = ?').run(userId),
+    addFeedback: (f) =>
+      Number(q('INSERT INTO feedback (created_at, kind, rating, liked, improve, contact, ctx) VALUES (?,?,?,?,?,?,?)')
+        .run(Date.now(), f.kind, f.rating ?? null, f.liked, f.improve, f.contact, JSON.stringify(f.ctx || {})).lastInsertRowid),
+    listFeedback: (status) => q(`SELECT * FROM feedback ${status ? 'WHERE status = ?' : ''} ORDER BY created_at DESC LIMIT 500`).all(...(status ? [status] : [])),
+    feedbackCounts: () => q('SELECT status, COUNT(*) AS n FROM feedback GROUP BY status').all(),
+    updateFeedback: (id, status, note) => q('UPDATE feedback SET status = ?, note = ? WHERE id = ?').run(status, note, id),
+    deleteFeedback: (id) => q('DELETE FROM feedback WHERE id = ?').run(id),
+    audit: (user, action, detail = '') => { try { q('INSERT INTO audit (ts, user_id, email, action, detail) VALUES (?,?,?,?,?)').run(Date.now(), user?.id ?? null, user?.email || '', action, String(detail).slice(0, 300)); q('DELETE FROM audit WHERE ts < ?').run(Date.now() - 180 * 86400000); } catch { /* log må aldrig vælte et kald */ } },
+    listAudit: (limit = 200) => q('SELECT * FROM audit ORDER BY ts DESC, id DESC LIMIT ?').all(limit),
+    saveRoom: (code, json) => q('INSERT INTO rooms (code, json, updated) VALUES (?,?,?) ON CONFLICT(code) DO UPDATE SET json = excluded.json, updated = excluded.updated').run(code, json, Date.now()),
+    dropRoom: (code) => q('DELETE FROM rooms WHERE code = ?').run(code),
+    loadRooms: () => q('SELECT code, json, updated FROM rooms').all(),
+    snapshotTo: (file) => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.exec(`VACUUM INTO '${String(file).replace(/'/g, "''")}'`); },
+    schemaVersion: () => q('PRAGMA user_version').get().user_version,
     stats(hostId) {
       const w = hostId ? 'WHERE g.host_id = ?' : '';
       const args = hostId ? [hostId] : [];
@@ -95,4 +121,4 @@ function makeStore(db) {
   };
 }
 
-module.exports = { open, makeStore };
+module.exports = { open, makeStore, SCHEMA_VERSION };

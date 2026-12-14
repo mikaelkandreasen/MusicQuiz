@@ -11,22 +11,29 @@ const packsm = require('./packs');
 const { RoomManager } = require('./rooms');
 const { Builder } = require('./builder');
 const engine = require('./engine');
+const audio = require('./audio');
+const backup = require('./backup');
+const makeRoutes = require('./routes');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2',
-  '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
 };
-const SPA = new Set(['/', '/host', '/admin', '/rules', '/setup', '/player', '/login']);
+const SPA = new Set(['/', '/host', '/admin', '/rules', '/setup', '/player', '/login', '/feedback', '/account', '/changelog']);
 const SESSION_MS = 14 * 24 * 3600 * 1000;
 const SESSION_COOKIE = 'mq_s';
 const DEVICE_COOKIE = 'mq_dev';
 
 function createApp(opts = {}) {
   const c = { ...cfg, ...opts };
+  fs.mkdirSync(c.dataDir, { recursive: true });
+  const restored = backup.applyPending(c.dataDir);
+  if (restored && !opts.quiet) console.log('Backup gendannet. Den tidligere tilstand ligger i pre-restore-mappen.');
   const db = dbm.open(c.dataDir);
   const store = dbm.makeStore(db);
-  const customDir = path.join(c.dataDir === ':memory:' ? require('node:os').tmpdir() : c.dataDir, 'packs');
+  if (restored) store.audit(null, 'backup.restored', 'ved opstart');
+  const customDir = path.join(c.dataDir, 'packs');
   let packs = new Map();
   const reloadPacks = () => {
     const dirs = [[customDir, 'custom'], [c.bundledPacksDir, 'bundled']];
@@ -40,6 +47,7 @@ function createApp(opts = {}) {
     allowExplicit: store.getSetting('allowExplicit') !== '0',
     defaultTurn: Number(store.getSetting('defaultTurn')) || c.limits.defaultTurn,
     registration: store.getSetting('registration') !== '0',
+    audioMaxMb: Number(store.getSetting('audioMaxMb')) || 2000,
   });
   const visible = (p, user) => p.source !== 'custom' || p.meta.shared === true || (user && (user.role === 'owner' || Number(p.meta.owner) === user.id));
   const editable = (p, user) => Boolean(user) && (user.role === 'owner' || (p.source === 'custom' && Number(p.meta.owner) === user.id));
@@ -48,7 +56,9 @@ function createApp(opts = {}) {
     if (!p) return null;
     return visible(p, hostId ? { id: hostId, role: store.userById(hostId)?.role } : null) ? p : null;
   };
-  const rooms = new RoomManager({ store, getPack, settings });
+  const rooms = new RoomManager({ store, getPack, settings, audioFiles: (n) => audio.exists(c.dataDir, n) });
+  const resumed = rooms.load();
+  if (resumed && !opts.quiet) console.log(`${resumed} igangværende spil genoptaget.`);
   const builder = new Builder({ version: c.version });
   const jobs = new Map();
 
@@ -120,7 +130,7 @@ function createApp(opts = {}) {
     try { return new URL(o).host === req.headers.host; } catch { return false; }
   };
 
-  const limits = { login: auth.limiter(10, 15 * 60 * 1000), register: auth.limiter(5, 3600 * 1000), join: auth.limiter(30, 60 * 1000), api: auth.limiter(600, 60 * 1000), token: auth.limiter(60, 60 * 1000) };
+  const limits = { login: auth.limiter(10, 15 * 60 * 1000), register: auth.limiter(5, 3600 * 1000), join: auth.limiter(30, 60 * 1000), api: auth.limiter(600, 60 * 1000), token: auth.limiter(60, 60 * 1000), upload: auth.limiter(120, 60 * 1000), feedback: auth.limiter(6, 3600 * 1000), audio: auth.limiter(1200, 60 * 1000) };
 
   function startSession(res, user, extra = []) {
     const id = auth.token(32);
@@ -137,23 +147,31 @@ function createApp(opts = {}) {
     };
   };
 
+  const scheduler = new backup.Scheduler({ store, dataDir: c.dataDir, version: c.version, tickMs: opts.backupTickMs || 60000, log: (m) => !opts.quiet && console.log(m), onRun: (kind, r) => store.audit(null, `backup.${kind}`, r.name) });
+  const restart = () => { (opts.onRestart || (() => { console.log('Genstarter for at gendanne backup…'); process.exit(0); }))(); };
+  const routes = makeRoutes({
+    c, store, rooms, json, fail, sec, limits, ipOf, readBody, customDir, reloadPacks, packs: () => packs, visible, editable,
+    audioMax: () => settings().audioMaxMb * 1024 * 1024, scheduler: () => scheduler, restart,
+  });
+
   // ---------- API ----------
   async function api(req, res, url) {
     const m = req.method;
     const p = url.pathname;
     if (!limits.api(ipOf(req))) return fail(res, 429, 'rate_limited');
+    const user = userOf(req);
     if (m !== 'GET' && m !== 'HEAD') {
       if (!sameOrigin(req)) return fail(res, 403, 'bad_origin');
+      if (m === 'POST' && await routes.raw(req, res, url, user)) return undefined;
       if (m !== 'DELETE' && !String(req.headers['content-type'] || '').startsWith('application/json')) return fail(res, 415, 'json_only');
     }
-    const user = userOf(req);
     const need = () => { if (!user) { fail(res, 401, 'login_required'); return false; } return true; };
     const owner = () => { if (!need()) return false; if (user.role !== 'owner') { fail(res, 403, 'owner_only'); return false; } return true; };
     const body = m === 'GET' || m === 'HEAD' || m === 'DELETE' ? {} : await readBody(req);
     let mm;
 
     if (p === '/api/init' && m === 'GET') {
-      return json(res, 200, { user: publicUser(user), needsSetup: store.countUsers() === 0, langs: c.langs, demo: c.demo, version: c.version, builder: builder.ready, registration: settings().registration, limits: c.limits, defaultTurn: settings().defaultTurn, argon: auth.HAS_ARGON });
+      return json(res, 200, { user: publicUser(user), needsSetup: store.countUsers() === 0, langs: c.langs, demo: c.demo, version: c.version, builder: builder.ready, registration: settings().registration, limits: c.limits, defaultTurn: settings().defaultTurn, need: { timeline: [engine.minTracks('timeline', 1), engine.minTracks('timeline', 2)], bingo: [engine.minTracks('bingo', 1), engine.minTracks('bingo', 2)] }, argon: auth.HAS_ARGON });
     }
     if (p === '/api/setup' && m === 'POST') {
       if (store.countUsers() > 0 || !setupToken) return fail(res, 403, 'already_setup');
@@ -165,6 +183,7 @@ function createApp(opts = {}) {
       if (!auth.validPassword(body.password)) return fail(res, 400, 'bad_password');
       const id = store.addUser(body.email.toLowerCase(), auth.hashPassword(body.password), 'owner', 'active');
       setupToken = null;
+      store.audit({ id, email: body.email.toLowerCase() }, 'setup');
       try { fs.rmSync(path.join(c.dataDir, 'setup-token.txt'), { force: true }); } catch { /* ok */ }
       startSession(res, { id });
       return json(res, 200, { user: publicUser(store.userById(id)) }, res.getHeader('Set-Cookie') ? { 'Set-Cookie': res.getHeader('Set-Cookie') } : {});
@@ -190,6 +209,7 @@ function createApp(opts = {}) {
       }
       if (u.status !== 'active') return fail(res, 403, 'pending');
       store.setFailed(u.id, 0, 0);
+      store.audit(u, 'login');
       startSession(res, u);
       return json(res, 200, { user: publicUser(u) }, { 'Set-Cookie': res.getHeader('Set-Cookie') });
     }
@@ -242,6 +262,7 @@ function createApp(opts = {}) {
             artist: packsm.cleanText(t.artist), title: packsm.cleanText(t.title),
             year: t.year === '' || t.year === null || t.year === undefined ? null : Number(t.year),
             year_source: packsm.cleanText(t.year_source || '', 20), explicit: t.explicit === true, flag: packsm.cleanText(t.flag || '', 40),
+            audio: packsm.AUDIO_RE.test(String(t.audio || '')) ? String(t.audio) : '', clip_start: Math.max(0, Math.min(3600, Number(t.clip_start) || 0)),
           };
           if (o.year !== null && o.year_source === '') o.year_source = 'manual';
           o.id = packsm.trackId(o);
@@ -251,12 +272,14 @@ function createApp(opts = {}) {
         if (v.errors.length) return fail(res, 400, 'invalid_pack', { details: v.errors.slice(0, 20) });
         packsm.writePack(path.join(customDir, meta.id), meta, tracks);
         reloadPacks();
+        store.audit(user, 'pack.save', `${meta.id} (${tracks.length})`);
         return json(res, 200, { ok: true, validation: v });
       }
       if (m === 'DELETE') {
         if (pk.source !== 'custom' || !editable(pk, user)) return fail(res, 403, 'forbidden');
         fs.rmSync(path.join(customDir, pk.meta.id), { recursive: true, force: true });
         reloadPacks();
+        store.audit(user, 'pack.delete', pk.meta.id);
         return json(res, 200, { ok: true });
       }
     }
@@ -340,8 +363,8 @@ function createApp(opts = {}) {
       const id = Number(mm[1]);
       const u = store.userById(id);
       if (!u || u.role === 'owner') return fail(res, 404, 'not_found');
-      if (m === 'POST') { store.setStatus(id, body.status === 'pending' ? 'pending' : 'active'); return json(res, 200, { ok: true }); }
-      if (m === 'DELETE') { store.deleteUser(id); return json(res, 200, { ok: true }); }
+      if (m === 'POST') { store.setStatus(id, body.status === 'pending' ? 'pending' : 'active'); store.audit(user, 'user.status', `${u.email} -> ${body.status === 'pending' ? 'pending' : 'active'}`); return json(res, 200, { ok: true }); }
+      if (m === 'DELETE') { store.deleteUser(id); store.audit(user, 'user.delete', u.email); return json(res, 200, { ok: true }); }
     }
     if (p === '/api/admin/settings') {
       if (!owner()) return undefined;
@@ -351,6 +374,8 @@ function createApp(opts = {}) {
         if ('allowExplicit' in body) store.setSetting('allowExplicit', body.allowExplicit ? '1' : '0');
         if ('registration' in body) store.setSetting('registration', body.registration ? '1' : '0');
         if ('defaultTurn' in body) store.setSetting('defaultTurn', Math.min(c.limits.maxTurn, Math.max(c.limits.minTurn, Number(body.defaultTurn) || c.limits.defaultTurn)));
+        if ('audioMaxMb' in body) store.setSetting('audioMaxMb', Math.min(100000, Math.max(50, Math.floor(Number(body.audioMaxMb)) || 2000)));
+        store.audit(user, 'settings', Object.keys(body).join(','));
         return json(res, 200, { settings: settings() });
       }
     }
@@ -365,6 +390,7 @@ function createApp(opts = {}) {
       res.writeHead(200, sec({ 'Content-Type': MIME['.md'], 'Cache-Control': 'public, max-age=300' }));
       return res.end(fs.readFileSync(f));
     }
+    if (await routes.handle(req, res, url, user, body)) return undefined;
     return fail(res, 404, 'not_found');
   }
 
@@ -401,7 +427,7 @@ function createApp(opts = {}) {
       const r = rooms.byPairToken(mm[1]);
       if (!r || !limits.token(ipOf(req))) { res.writeHead(302, sec({ Location: '/player?e=pair' })); return res.end(); }
       const cookieVal = r.pairDevice();
-      res.writeHead(302, sec({ Location: '/player?ok=1', 'Set-Cookie': auth.cookie(DEVICE_COOKIE, cookieVal, { maxAge: 12 * 3600, sameSite: 'Lax', secure: c.secureCookies }), 'Cache-Control': 'no-store' }));
+      res.writeHead(302, sec({ Location: `/player?ok=1&c=${r.code}`, 'Set-Cookie': auth.cookie(DEVICE_COOKIE, cookieVal, { maxAge: 12 * 3600, sameSite: 'Lax', secure: c.secureCookies }), 'Cache-Control': 'no-store' }));
       return res.end();
     }
     if ((mm = /^\/t\/([\w-]{10,40})$/.exec(p))) {
@@ -409,6 +435,13 @@ function createApp(opts = {}) {
       const r = limits.token(ipOf(req)) ? rooms.useTrackToken(mm[1], dev) : { error: 'rate' };
       res.writeHead(302, sec({ Location: r.url || `/player?e=${r.error}`, 'Cache-Control': 'no-store' }));
       return res.end();
+    }
+    if ((mm = /^\/a\/([\w-]{10,40})$/.exec(p))) {
+      if (!limits.audio(ipOf(req))) return fail(res, 429, 'rate_limited');
+      const r = rooms.useAudioToken(mm[1], auth.parseCookies(req.headers.cookie)[DEVICE_COOKIE], userOf(req));
+      const f = r.name && audio.pathOf(c.dataDir, r.name);
+      if (!f) return fail(res, r.error === 'not_paired' ? 403 : 404, r.error || 'not_found');
+      return audio.serve(req, res, f, sec());
     }
     if (/^\/j\/[A-Za-z0-9]{6}$/.test(p) || SPA.has(p)) return page(req, res) || fail(res, 404, 'not_found');
     // Statiske filer under public/ (kun indlæsning af filer, aldrig mapper uden for roden)
@@ -438,7 +471,7 @@ function createApp(opts = {}) {
         if (!sock.ctx.room) {
           if (msg.t !== 'hello') return;
           clearTimeout(bye);
-          rooms.attach(sock, user, { code: String(msg.code || ''), role: msg.role === 'host' ? 'host' : 'team', token: String(msg.token || '') });
+          rooms.attach(sock, user, { code: String(msg.code || ''), role: msg.role === 'host' ? 'host' : msg.role === 'player' ? 'player' : 'team', token: String(msg.token || ''), device: auth.parseCookies(req.headers.cookie)[DEVICE_COOKIE] });
           return;
         }
         const room = rooms.get(sock.ctx.room);
@@ -449,9 +482,9 @@ function createApp(opts = {}) {
   });
 
   return {
-    server, store, rooms, builder, reloadPacks, setupToken: () => setupToken,
+    server, store, rooms, builder, reloadPacks, scheduler, restart, setupToken: () => setupToken,
     listen: (port = c.port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { wsCtl.stop(); rooms.closeAll(); for (const s of wsCtl.sockets) s.finish(); server.closeAllConnections?.(); server.close(() => { db.close(); r(); }); }),
+    close: () => new Promise((r) => { wsCtl.stop(); scheduler.stop(); rooms.shutdown(); for (const s of wsCtl.sockets) s.finish(); server.closeAllConnections?.(); server.close(() => { db.close(); r(); }); }),
   };
 }
 

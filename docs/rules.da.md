@@ -6,7 +6,7 @@ MusicQuiz er et musikquizspil for en til otte hold. Én vært styrer spillet, og
 
 1. Værten logger ind, vælger spiltype, musikpakker og tid pr. tur.
 2. Hvert hold scanner tilmeldingskoden på værtens skærm og vælger et holdnavn.
-3. Værten parrer en **afspillertelefon** ved at scanne parringskoden med telefonens kamera. Telefonen skal have Spotify og være logget ind med Premium.
+3. Værten parrer en **afspillertelefon** ved at scanne parringskoden med telefonens kamera. Telefonen skal have Spotify og være logget ind med Premium. Er pakken lavet af lokale mp3-filer, trykker du én gang **Aktivér lyd** på afspillertelefonen, og musikken afspilles dér uden scanning.
 4. Værten trykker på start.
 
 ## Tidslinje

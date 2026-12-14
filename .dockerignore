@@ -9,3 +9,4 @@ scripts
 .github
 *.md
 !docs/*.md
+!CHANGELOG.md
