@@ -167,7 +167,7 @@ module.exports = function makeRoutes(ctx) {
 
     if (p === '/api/me' && m === 'GET') {
       if (!need()) return true;
-      return json(res, 200, { id: user.id, email: user.email, role: user.role, created: user.created_at }) || true;
+      return json(res, 200, { id: user.id, email: user.email, role: user.role, created: user.created_at, totp: Boolean(user.totp_on) }) || true;
     }
     if (p === '/api/logout-all' && m === 'POST') {
       if (!need()) return true;
@@ -276,7 +276,7 @@ module.exports = function makeRoutes(ctx) {
       const temp = crypto.randomBytes(9).toString('base64url');
       store.setHash(u.id, authm.hashPassword(temp));
       store.dropUserSessions(u.id);
-      store.audit(user, 'user.reset', u.email);
+      store.audit(user, 'user.reset', `#${u.id}`);
       return json(res, 200, { password: temp }) || true;
     }
 

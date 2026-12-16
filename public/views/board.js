@@ -37,7 +37,7 @@ export function timelineList(cards, { slots = false, placed = null, onPlace, new
     const prev = i > 0 ? cards[i - 1].year : null;
     const next = i < cards.length ? cards[i].year : null;
     const range = `${prev ?? '…'} – ${next ?? '…'}`;
-    return h('li', {}, h('button', { class: 'slot', type: 'button', 'aria-pressed': String(placed === i), 'aria-label': `${t('game.place')} (${range})`, onclick: () => onPlace(i) }, placed === i ? `✓ ${t('game.placed')}` : t('game.place')));
+    return h('li', {}, h('button', { class: 'slot', type: 'button', 'aria-pressed': String(placed === i), 'aria-label': `${t('game.place')} (${range})`, onclick: () => onPlace(i) }, placed === i ? h('span', { class: 'tick' }, t('game.placed')) : t('game.place')));
   };
   cards.forEach((c, i) => {
     if (slots) items.push(slot(i));
@@ -99,7 +99,7 @@ export function bingoBoard(st, send, skew) {
   else out.push(h('p', { class: 'muted' }, t('bingo.hint')));
   out.push(h('h2', {}, t('bingo.card')));
   out.push(h('div', { class: 'bingo' }, g.card.map((c) => h('button', { class: `cell${c.played && !c.marked ? ' gone' : ''}`, type: 'button', 'aria-pressed': String(c.marked), disabled: g.over, onclick: () => send({ t: 'mark', cell: c.cell }) },
-    h('b', {}, c.title), h('span', {}, c.artist), c.marked ? h('span', { class: 'tick' }, '✓') : null))));
+    h('b', {}, c.title), h('span', {}, c.artist), c.marked ? h('span', { class: 'tick', role: 'img', 'aria-label': t('bingo.revealed') }) : null))));
   if (!g.over) out.push(h('button', { class: 'btn big gold pulse', type: 'button', onclick: () => send({ t: 'claim' }) }, t('bingo.claim')));
   out.push(h('div', { class: 'small muted' }, t('game.remaining', { n: g.remaining })));
   return out;

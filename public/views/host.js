@@ -1,4 +1,5 @@
 import { h, mount, svgFrom, toast, announce } from '../lib/dom.js';
+import { ask } from '../lib/dialog.js';
 import { t, err } from '../lib/i18n.js';
 import { get, post, del, ApiError } from '../lib/api.js';
 import { createPlayer } from '../lib/audio.js';
@@ -75,7 +76,7 @@ async function configForm({ main, app, enter, onUnlock }) {
   const resume = running.length ? h('section', { class: 'card', 'aria-labelledby': 'resume-h' }, h('h2', { id: 'resume-h' }, t('host.resume')),
     h('ul', { class: 'stack plain' }, running.map((r) => h('li', { class: 'row' }, h('span', { class: 'badge' }, r.code), h('span', { class: 'small' }, `${t(r.type === 'bingo' ? 'host.bingo' : 'host.timeline')} · ${t(`host.phase.${r.phase}`)}`),
       h('button', { class: 'btn gold', type: 'button', onclick: () => enter(r.code) }, t('host.resumeBtn')),
-      h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (!confirm(t('host.closeConfirm', { code: r.code }))) return; try { await del(`/api/rooms/${r.code}`); configForm({ main, app, enter, onUnlock }); } catch (e) { toast(err(e.code)); } } }, t('host.close')))))) : null;
+      h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (!(await ask(t('host.closeConfirm', { code: r.code }), { danger: true, okLabel: t('host.close') }))) return; try { await del(`/api/rooms/${r.code}`); configForm({ main, app, enter, onUnlock }); } catch (e) { toast(err(e.code)); } } }, t('host.close')))))) : null;
   mount(main, h('h1', {}, t('host.title')), resume, h('h2', {}, t('host.new')), h('div', { class: 'card white' }, form));
 }
 
@@ -141,7 +142,7 @@ export default async function host({ main, app, cleanup, go }) {
     if (!r.solo) sections.push(h('details', { open: true }, h('summary', {}, t('host.panelTeams')), ...teamsBlock(st)));
     sections.push(h('details', { open: !st.host.paired && r.mode === 'scan' }, h('summary', {}, t('host.panelPlayer')), ...playerBlock(st)));
     sections.push(h('details', {}, h('summary', {}, t('host.panelGame')), h('p', { class: 'small' }, `${t(r.type === 'bingo' ? 'host.bingo' : 'host.timeline')} · ${r.solo ? t('host.solo') : t('host.teams')} · ${r.code}`),
-      h('p', { class: 'small muted' }, t('game.remaining', { n: st.game.remaining })), st.host.hasAudio ? h('p', { class: 'small muted' }, t('host.audioCount', { n: '✓' })) : null));
+      h('p', { class: 'small muted' }, t('game.remaining', { n: st.game.remaining })), null));
     return h('aside', { class: 'gpanel', id: 'gpanel', 'aria-label': t('host.panel'), hidden: !panelOpen }, sections);
   }
 
@@ -190,7 +191,7 @@ export default async function host({ main, app, cleanup, go }) {
     if (st.room.phase === 'lobby') { mount(main, ...lobby(st)); return; }
     const g = st.game;
     const parts = [];
-    const tog = h('button', { type: 'button', class: 'btn alt small', 'aria-expanded': String(panelOpen), 'aria-controls': 'gpanel', onclick: () => { panelOpen = !panelOpen; writePanel(panelOpen); render(last, skewNow); } }, `${t('host.panel')} ${panelOpen ? '▾' : '▸'}`);
+    const tog = h('button', { type: 'button', class: 'btn alt small arrow', 'aria-expanded': String(panelOpen), 'aria-controls': 'gpanel', onclick: () => { panelOpen = !panelOpen; writePanel(panelOpen); render(last, skewNow); } }, t('host.panel'));
     parts.push(h('div', { class: 'row between' }, h('div', { class: 'row' }, h('span', { class: 'badge' }, st.room.code), h('span', { class: 'small muted' }, t('game.remaining', { n: g.remaining }))), tog));
     parts.push(...controls(st));
     if (st.room.solo) parts.push(...board(st, send, skew));
@@ -207,7 +208,7 @@ export default async function host({ main, app, cleanup, go }) {
     if (g.over) {
       parts.push(h('div', { class: 'card' }, h('p', {}, h('b', {}, t('fb.prompt'))), h('a', { class: 'btn alt', href: `/feedback?kind=praise&game=${g.type}&from=host`, 'data-link': '' }, t('fb.promptBtn'))));
       parts.push(h('div', { class: 'row' }, h('button', { class: 'btn gold', type: 'button', onclick: leave }, t('game.newGame')), h('a', { class: 'btn alt', href: '/admin#stats', 'data-link': '' }, t('stats.title'))));
-    } else parts.push(h('button', { class: 'btn danger', type: 'button', onclick: () => { if (confirm(t('game.endConfirm'))) send({ t: 'end' }); } }, t('game.end')));
+    } else parts.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await ask(t('game.endConfirm'), { danger: true, okLabel: t('game.end') })) send({ t: 'end' }); } }, t('game.end')));
     mount(main, h('div', { class: `gamegrid${panelOpen ? ' withpanel' : ''}` }, h('div', { class: 'gmain' }, ...parts), panel(st)));
     main.classList.toggle('wide', panelOpen);
     const key = g.turn ? `${g.turn.teamId}:${g.turn.phase}` : g.cur ? g.cur.phase : '';

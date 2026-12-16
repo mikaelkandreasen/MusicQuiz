@@ -1,4 +1,5 @@
 import { h, mount, toast } from '../lib/dom.js';
+import { ask } from '../lib/dialog.js';
 import { t, err } from '../lib/i18n.js';
 import { ApiError } from '../lib/api.js';
 
@@ -13,7 +14,7 @@ export default async function admin({ main, app, cleanup, go }) {
   const isOwner = app.init.user.role === 'owner';
   const sections = [
     ['packs', 'admin.packs', true], ['stats', 'admin.stats', true], ['feedback', 'admin.feedback', true],
-    ['users', 'admin.users', isOwner], ['backup', 'admin.backup', isOwner], ['settings', 'admin.settings', isOwner], ['log', 'admin.log', isOwner], ['about', 'admin.about', isOwner],
+    ['users', 'admin.users', isOwner], ['logins', 'admin.logins', isOwner], ['privacy', 'admin.privacy', isOwner], ['backup', 'admin.backup', isOwner], ['health', 'admin.health', isOwner], ['settings', 'admin.settings', isOwner], ['log', 'admin.log', isOwner], ['about', 'admin.about', isOwner],
   ].filter((x) => x[2]);
   let tab = location.hash.slice(1).split('/')[0];
   if (!sections.some(([k]) => k === tab)) tab = 'packs';
@@ -40,10 +41,10 @@ export default async function admin({ main, app, cleanup, go }) {
   }
 
   // Forlad ikke et ændret felt uden at spørge
-  const confirmLeave = () => ctx.guard() || confirm(t('audio.unsaved'));
+  const confirmLeave = async () => (await ctx.guard()) || ask(t('audio.unsaved'));
 
   async function show(k, arg) {
-    if (!confirmLeave()) return;
+    if (!(await confirmLeave())) return;
     ctx.guard = () => true; app.guard = null; window.onbeforeunload = null;
     for (const f of cleanups.splice(0)) { try { f(); } catch { /* ok */ } }
     tab = k;
@@ -55,14 +56,14 @@ export default async function admin({ main, app, cleanup, go }) {
     try {
       const mod = await ({
         packs: () => import('./admin-packs.js'), stats: () => import('./admin-system.js'), feedback: () => import('./admin-system.js'), users: () => import('./admin-system.js'),
-        backup: () => import('./admin-system.js'), settings: () => import('./admin-system.js'), log: () => import('./admin-system.js'), about: () => import('./admin-system.js'),
+        backup: () => import('./admin-system.js'), logins: () => import('./admin-security.js'), privacy: () => import('./admin-security.js'), health: () => import('./admin-security.js'), settings: () => import('./admin-system.js'), log: () => import('./admin-system.js'), about: () => import('./admin-system.js'),
       })[k]();
       if (my !== token) return;
       const fn = k === 'packs' ? mod.packsView : mod[`${k}Tab`];
       // body skiftes ud, så sene svar fra en tidligere fane ikke tegner ovenpå
       await fn({ ...ctx, body, arg, show, alive: () => my === token, setDirty: (d) => {
         ctx.guard = () => !d;
-        app.guard = d ? () => confirm(t('audio.unsaved')) : null;
+        app.guard = d ? () => ask(t('audio.unsaved')) : null;
         window.onbeforeunload = d ? (e) => { e.preventDefault(); e.returnValue = ''; } : null;
       } });
       if (my === token) outer.focus({ preventScroll: true });

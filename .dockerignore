@@ -10,3 +10,4 @@ scripts
 *.md
 !docs/*.md
 !CHANGELOG.md
+!LICENSE-DESIGN.md

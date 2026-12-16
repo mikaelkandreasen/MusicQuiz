@@ -8,6 +8,25 @@ function field(id, label, attrs, hint) {
 
 export function login({ main, app, go }) {
   let mode = 'login';
+  // Trin 2: kode fra authenticator-appen eller en gendannelseskode
+  const second = (ticket) => {
+    const msg2 = h('div', { class: 'err', role: 'alert' });
+    const f2 = h('form', { onsubmit: async (e) => {
+      e.preventDefault(); msg2.textContent = '';
+      try {
+        await post('/api/login/2fa', { ticket, code: f2.code.value.trim() });
+        app.init = await get('/api/init');
+        app.renderChrome();
+        go(sessionStorage.getItem('mq_after') || '/host');
+        sessionStorage.removeItem('mq_after');
+      } catch (e2) {
+        if (e2.code === 'ticket_expired') { render(); return; }
+        msg2.textContent = t(`tfa.${e2.code}`) !== `tfa.${e2.code}` ? t(`tfa.${e2.code}`) : err(e2.code);
+      }
+    } }, field('code', t('tfa.code'), { type: 'text', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, maxlength: '12' }, t('tfa.codeHint')), msg2, h('button', { class: 'btn big', type: 'submit' }, t('tfa.verify')));
+    mount(main, h('h1', {}, t('tfa.title')), h('div', { class: 'card white' }, f2));
+    main.querySelector('input')?.focus();
+  };
   const render = () => {
     const msg = h('div', { class: 'err', role: 'alert' });
     const ok = h('p', { role: 'status' });
@@ -17,7 +36,8 @@ export function login({ main, app, go }) {
       const body = { email: form.email.value.trim(), password: form.password.value };
       try {
         if (mode === 'login') {
-          await post('/api/login', body);
+          const r1 = await post('/api/login', body);
+          if (r1.need2fa) { second(r1.ticket); return; }
           app.init = await get('/api/init');
           app.renderChrome();
           go(sessionStorage.getItem('mq_after') || '/host');

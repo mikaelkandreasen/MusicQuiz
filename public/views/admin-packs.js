@@ -1,4 +1,5 @@
 import { h, mount, toast } from '../lib/dom.js';
+import { ask } from '../lib/dialog.js';
 import { t, err, LANGS, NAMES } from '../lib/i18n.js';
 import { get, post, put, del, upload, ApiError } from '../lib/api.js';
 
@@ -152,7 +153,7 @@ export async function packsView(ctx) {
         }, 1500);
       } catch (e) { status.textContent = err(e.code); }
     } }, t('admin.build'));
-    const back = () => { if (dirty && !confirm(t('audio.unsaved'))) return; list(); };
+    const back = async () => { if (dirty && !(await ask(t('audio.unsaved')))) return; list(); };
     const audioCount = tracks.filter((x) => AUDIO_RE.test(x.audio || '')).length;
     mount(body,
       h('div', { class: 'row' }, h('button', { class: 'btn alt', type: 'button', onclick: back }, `← ${t('admin.back')}`), h('span', { class: 'badge soft' }, t(SRC[pack.source])), h('span', {}, t('admin.playable', { p: pack.playable, t: pack.total })), audioCount ? h('span', { class: 'muted small' }, t('host.audioCount', { n: audioCount })) : null, dirtyBadge),
@@ -173,7 +174,7 @@ export async function packsView(ctx) {
         isOwner ? buildBtn : null,
         h('a', { class: 'btn alt', href: `/api/packs/${id}/csv`, download: `${id}.csv` }, t('admin.csv')),
         h('a', { class: 'btn alt', href: `/api/packs/${id}/zip`, download: `${id}.zip` }, t('pack.zip')),
-        canEdit && pack.source === 'custom' ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (confirm(t('admin.delConfirm'))) { try { clean(); await del(`/api/packs/${id}`); list(); } catch (e) { fail(e); } } } }, t('admin.del')) : null),
+        canEdit && pack.source === 'custom' ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await ask(t('admin.delConfirm'), { danger: true, okLabel: t('admin.del') })) { try { clean(); await del(`/api/packs/${id}`); list(); } catch (e) { fail(e); } } } }, t('admin.del')) : null),
       isOwner && !app.init.builder ? h('p', { class: 'hint' }, t('admin.noBuilder')) : null,
       status);
   }

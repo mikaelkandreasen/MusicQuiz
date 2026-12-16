@@ -38,6 +38,17 @@ Administration > Backup tager en zip med database, pakker og (valgfrit) lydfiler
 
 Gendannelse kontrolleres først, tager en ny backup, lægger filerne klar og **genstarter processen**. Det kræver en genstartspolitik (`restart: unless-stopped` i `docker-compose.yml`). Det gamle indhold gemmes i `/data/pre-restore-*`. Kopiér også backups til et andet sted end samme disk.
 
+Under Backup kan hver backup **testes**: den pakkes ud i en midlertidig mappe, databasen integritetstjekkes og indholdet tælles, uden at live-data røres. Resultatet vises også under Helbred.
+
+## Konto-sikkerhed og persondata
+
+- **Tofaktor:** Konto > Tofaktor-login giver en QR-kode til en authenticator-app og otte gendannelseskoder, der hver kan bruges én gang. Ejeren kan slå en værts tofaktor fra under Brugere.
+- **Nødplan for ejeren:** er telefon og gendannelseskoder væk, så stop programmet og kør `node scripts/reset-2fa.js <email> [datamappe]` (i containeren: `docker exec <container> node scripts/reset-2fa.js <email>`). Administrationen opretter ejeren med en engangskode fra serverloggen, så der er ingen `ADMIN_PASSWORD`; det er et bevidst valg.
+- **Login-historik:** Administration > Login-historik viser hvert forsøg med tid, IP, land (hvis Cloudflare sender det) og browser i 90 dage.
+- **Persondata:** aktivitetsloggen gemmer aldrig mailadresser. Kontaktoplysninger på feedback slettes efter det antal dage, der er sat under Indstillinger (standard 365, 0 = aldrig). Administration > Persondata finder og sletter alt for én mailadresse.
+- **Helbred:** Administration > Helbred viser database, disk, backup, gendannelsestest og proces.
+- Alle svar har `X-Robots-Tag: noindex`. Læg Cloudflare Access foran `/admin` og `/host` som beskrevet i SECURITY.md.
+
 ## Feedback og versionslog
 
 `/feedback` er en formular for spillere og værter (type, vurdering, hvad der gik godt, hvad der kan forbedres, kontakt). Svarene samles i Administration > Feedback med status, note og CSV-eksport. En testskabel i Markdown (`docs/feedback-template.*.md`) kan hentes og sendes til testere. `/changelog` og Administration > Om og versioner viser `CHANGELOG.md`. Administration > Log viser en aktivitetslog.
@@ -61,4 +72,6 @@ Gendannelse kontrolleres først, tager en ny backup, lægger filerne klar og **g
 
 ## Licens
 
-Koden er MIT. SAEM-navn, logo og grafik i `public/theme/` er undtaget. Skrifterne er SIL OFL 1.1.
+- Kode: MIT, se `LICENSE`.
+- Design: proprietært (SAEM-navn, logo, grafik og stylesheets), se `LICENSE-DESIGN.md`.
+- Skrifter: SIL OFL 1.1, se `public/fonts/OFL.txt`.

@@ -14,6 +14,7 @@ const engine = require('./engine');
 const audio = require('./audio');
 const backup = require('./backup');
 const makeRoutes = require('./routes');
+const makeSecurity = require('./security');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -48,6 +49,7 @@ function createApp(opts = {}) {
     defaultTurn: Number(store.getSetting('defaultTurn')) || c.limits.defaultTurn,
     registration: store.getSetting('registration') !== '0',
     audioMaxMb: Number(store.getSetting('audioMaxMb')) || 2000,
+    feedbackKeepDays: store.getSetting('feedbackKeepDays') === undefined || store.getSetting('feedbackKeepDays') === null ? 365 : Number(store.getSetting('feedbackKeepDays')),
   });
   const visible = (p, user) => p.source !== 'custom' || p.meta.shared === true || (user && (user.role === 'owner' || Number(p.meta.owner) === user.id));
   const editable = (p, user) => Boolean(user) && (user.role === 'owner' || (p.source === 'custom' && Number(p.meta.owner) === user.id));
@@ -96,6 +98,7 @@ function createApp(opts = {}) {
   };
   const sec = (extra = {}) => ({
     'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
@@ -153,6 +156,10 @@ function createApp(opts = {}) {
     c, store, rooms, json, fail, sec, limits, ipOf, readBody, customDir, reloadPacks, packs: () => packs, visible, editable,
     audioMax: () => settings().audioMaxMb * 1024 * 1024, scheduler: () => scheduler, restart,
   });
+  const security = makeSecurity({ c, store, rooms, json, fail, limits, ipOf, startSession, publicUser, scheduler: () => scheduler });
+  // Opbevaring: feedback-kontaktoplysninger slettes efter den valgte tid (0 = aldrig)
+  const retention = setInterval(() => { try { store.purgeFeedbackContacts(settings().feedbackKeepDays); } catch { /* ok */ } }, 6 * 3600 * 1000);
+  retention.unref();
 
   // ---------- API ----------
   async function api(req, res, url) {
@@ -183,7 +190,7 @@ function createApp(opts = {}) {
       if (!auth.validPassword(body.password)) return fail(res, 400, 'bad_password');
       const id = store.addUser(body.email.toLowerCase(), auth.hashPassword(body.password), 'owner', 'active');
       setupToken = null;
-      store.audit({ id, email: body.email.toLowerCase() }, 'setup');
+      store.audit({ id }, 'setup');
       try { fs.rmSync(path.join(c.dataDir, 'setup-token.txt'), { force: true }); } catch { /* ok */ }
       startSession(res, { id });
       return json(res, 200, { user: publicUser(store.userById(id)) }, res.getHeader('Set-Cookie') ? { 'Set-Cookie': res.getHeader('Set-Cookie') } : {});
@@ -204,11 +211,14 @@ function createApp(opts = {}) {
       if (u && u.locked_until > Date.now()) return fail(res, 429, 'locked');
       const ok = auth.verifyPassword(String(body.password || ''), u ? u.pass_hash : fakeHash);
       if (!u || !ok) {
+        security.logLogin(req, u ? u.id : null, 'password', false);
         if (u) store.setFailed(u.id, u.failed + 1 >= 5 ? 0 : u.failed + 1, u.failed + 1 >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
         return fail(res, 401, 'bad_login');
       }
       if (u.status !== 'active') return fail(res, 403, 'pending');
       store.setFailed(u.id, 0, 0);
+      if (u.totp_on) return json(res, 200, { need2fa: true, ticket: security.beginTicket(u) });
+      security.logLogin(req, u.id, 'password', true);
       store.audit(u, 'login');
       startSession(res, u);
       return json(res, 200, { user: publicUser(u) }, { 'Set-Cookie': res.getHeader('Set-Cookie') });
@@ -363,8 +373,8 @@ function createApp(opts = {}) {
       const id = Number(mm[1]);
       const u = store.userById(id);
       if (!u || u.role === 'owner') return fail(res, 404, 'not_found');
-      if (m === 'POST') { store.setStatus(id, body.status === 'pending' ? 'pending' : 'active'); store.audit(user, 'user.status', `${u.email} -> ${body.status === 'pending' ? 'pending' : 'active'}`); return json(res, 200, { ok: true }); }
-      if (m === 'DELETE') { store.deleteUser(id); store.audit(user, 'user.delete', u.email); return json(res, 200, { ok: true }); }
+      if (m === 'POST') { store.setStatus(id, body.status === 'pending' ? 'pending' : 'active'); store.audit(user, 'user.status', `#${u.id} -> ${body.status === 'pending' ? 'pending' : 'active'}`); return json(res, 200, { ok: true }); }
+      if (m === 'DELETE') { store.deleteUser(id); store.audit(user, 'user.delete', `#${u.id}`); return json(res, 200, { ok: true }); }
     }
     if (p === '/api/admin/settings') {
       if (!owner()) return undefined;
@@ -374,6 +384,7 @@ function createApp(opts = {}) {
         if ('allowExplicit' in body) store.setSetting('allowExplicit', body.allowExplicit ? '1' : '0');
         if ('registration' in body) store.setSetting('registration', body.registration ? '1' : '0');
         if ('defaultTurn' in body) store.setSetting('defaultTurn', Math.min(c.limits.maxTurn, Math.max(c.limits.minTurn, Number(body.defaultTurn) || c.limits.defaultTurn)));
+        if ('feedbackKeepDays' in body) store.setSetting('feedbackKeepDays', Math.min(3650, Math.max(0, Math.floor(Number(body.feedbackKeepDays)) || 0)));
         if ('audioMaxMb' in body) store.setSetting('audioMaxMb', Math.min(100000, Math.max(50, Math.floor(Number(body.audioMaxMb)) || 2000)));
         store.audit(user, 'settings', Object.keys(body).join(','));
         return json(res, 200, { settings: settings() });
@@ -391,6 +402,7 @@ function createApp(opts = {}) {
       return res.end(fs.readFileSync(f));
     }
     if (await routes.handle(req, res, url, user, body)) return undefined;
+    if (await security.handle(req, res, url, user, body)) return undefined;
     return fail(res, 404, 'not_found');
   }
 
@@ -484,7 +496,7 @@ function createApp(opts = {}) {
   return {
     server, store, rooms, builder, reloadPacks, scheduler, restart, setupToken: () => setupToken,
     listen: (port = c.port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { wsCtl.stop(); scheduler.stop(); rooms.shutdown(); for (const s of wsCtl.sockets) s.finish(); server.closeAllConnections?.(); server.close(() => { db.close(); r(); }); }),
+    close: () => new Promise((r) => { wsCtl.stop(); scheduler.stop(); clearInterval(retention); rooms.shutdown(); for (const s of wsCtl.sockets) s.finish(); server.closeAllConnections?.(); server.close(() => { db.close(); r(); }); }),
   };
 }
 

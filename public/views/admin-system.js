@@ -1,6 +1,7 @@
 import { h, mount, toast } from '../lib/dom.js';
 import { t, err, lang } from '../lib/i18n.js';
 import { get, post, del, upload, ApiError } from '../lib/api.js';
+import { ask } from '../lib/dialog.js';
 import { changelogView } from '../lib/changelog.js';
 
 const fail = (e) => toast(e instanceof ApiError ? err(e.code) : t('err.generic'));
@@ -45,14 +46,14 @@ export async function feedbackTab({ body, alive }) {
       const sel = h('select', { class: 'in', 'aria-label': t('admin.status') }, ['new', 'seen', 'done'].map((s) => h('option', { value: s, selected: s === f.status }, t(`fb.status.${s}`))));
       const note = h('input', { type: 'text', maxlength: '500', value: f.note || '', 'aria-label': t('fb.note') });
       return h('article', { class: 'card white fb' },
-        h('div', { class: 'row' }, h('span', { class: 'badge' }, t(`fb.kind.${f.kind}`)), f.rating ? h('span', { class: 'stars-ro', role: 'img', 'aria-label': t('fb.stars', { n: f.rating }) }, '★'.repeat(f.rating) + '☆'.repeat(5 - f.rating)) : null, h('span', { class: 'muted small' }, fmt(f.created_at)), f.contact ? h('span', { class: 'small' }, `${t('fb.from')}: ${f.contact}`) : null),
+        h('div', { class: 'row' }, h('span', { class: 'badge' }, t(`fb.kind.${f.kind}`)), f.rating ? h('span', { class: 'stars-ro' }, t('fb.stars', { n: f.rating })) : null, h('span', { class: 'muted small' }, fmt(f.created_at)), f.contact ? h('span', { class: 'small' }, `${t('fb.from')}: ${f.contact}`) : null),
         f.liked ? h('p', {}, h('b', {}, `${t('fb.liked')}: `), f.liked) : null,
         f.improve ? h('p', {}, h('b', {}, `${t('fb.improve')}: `), f.improve) : null,
         Object.keys(f.ctx || {}).length ? h('p', { class: 'small muted' }, Object.entries(f.ctx).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}: ${v}`).join(' · ')) : null,
         h('div', { class: 'row' }, sel, note,
           h('button', { class: 'btn alt', type: 'button', onclick: async () => { try { await post(`/api/admin/feedback/${f.id}`, { status: sel.value, note: note.value }); toast(t('admin.saved')); draw(); } catch (e) { fail(e); } } }, t('admin.save')),
           h('button', { class: 'btn alt', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(asMarkdown(f)); toast(t('fb.copied')); } catch { toast(t('err.generic')); } } }, t('fb.copy')),
-          h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (confirm(t('admin.delConfirm'))) { try { await del(`/api/admin/feedback/${f.id}`); draw(); } catch (e) { fail(e); } } } }, t('fb.delete'))));
+          h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await ask(t('admin.delConfirm'), { danger: true, okLabel: t('admin.del') })) { try { await del(`/api/admin/feedback/${f.id}`); draw(); } catch (e) { fail(e); } } } }, t('fb.delete'))));
     };
     mount(body,
       h('div', { class: 'row' }, chip('', t('fb.all'), total), ['new', 'seen', 'done'].map((s) => chip(s, t(`fb.status.${s}`), counts[s] || 0)),
@@ -70,9 +71,9 @@ export async function usersTab({ body, app, alive }) {
   if (!alive()) return;
   const reset = h('div', { role: 'status', class: 'card white', hidden: true });
   const toggle = async (u) => { try { await post(`/api/admin/users/${u.id}`, { status: u.status === 'active' ? 'pending' : 'active' }); usersTab({ body, app, alive }); } catch (e) { fail(e); } };
-  const remove = async (u) => { if (!confirm(t('admin.delConfirm'))) return; try { await del(`/api/admin/users/${u.id}`); usersTab({ body, app, alive }); } catch (e) { fail(e); } };
+  const remove = async (u) => { if (!(await ask(t('admin.delConfirm'), { danger: true, okLabel: t('admin.del') }))) return; try { await del(`/api/admin/users/${u.id}`); usersTab({ body, app, alive }); } catch (e) { fail(e); } };
   const doReset = async (u) => {
-    if (!confirm(`${t('admin.reset')}: ${u.email}?`)) return;
+    if (!(await ask(`${t('admin.reset')}: ${u.email}?`, { danger: true, okLabel: t('admin.reset') }))) return;
     try { const r = await post(`/api/admin/users/${u.id}/reset`); reset.hidden = false; mount(reset, h('b', {}, t('admin.resetDone', { email: u.email, pw: '' })), h('code', { class: 'pw' }, r.password)); reset.scrollIntoView({ block: 'nearest' }); } catch (e) { fail(e); }
   };
   const label = (u) => (u.role === 'owner' ? t('admin.owner') : u.status === 'active' ? t('admin.active') : t('admin.pending'));
@@ -81,6 +82,7 @@ export async function usersTab({ body, app, alive }) {
     u.role === 'owner' ? null : h('div', { class: 'row tight' },
       h('button', { class: 'btn alt small', type: 'button', onclick: () => toggle(u) }, u.status === 'active' ? t('admin.suspend') : t('admin.approve')),
       h('button', { class: 'btn alt small', type: 'button', onclick: () => doReset(u) }, t('admin.reset')),
+      h('button', { class: 'btn alt small', type: 'button', onclick: async () => { if (!(await ask(t('tfa.resetConfirm'), { danger: true, okLabel: t('tfa.reset') }))) return; try { await post(`/api/admin/users/${u.id}/reset2fa`); toast(t('admin.saved')); } catch (e) { fail(e); } } }, t('tfa.reset')),
       h('button', { class: 'btn danger small', type: 'button', onclick: () => remove(u) }, t('admin.del'))));
   mount(body, reset, h('ul', { class: 'plain' }, users.map(row)));
 }
@@ -101,6 +103,7 @@ export async function backupTab({ body, alive, onLeave }) {
     const withAudio = h('input', { type: 'checkbox', checked: cfg.audio });
     const msg = h('div', { role: 'status', class: 'small' });
     const restoreBox = h('div', { class: 'card white', hidden: true });
+    const verifyBox = h('div', { class: 'card white', role: 'status', hidden: true });
     const nowBtn = h('button', { class: 'btn gold', type: 'button', onclick: async () => {
       nowBtn.disabled = true; msg.textContent = t('backup.running');
       try { await post('/api/admin/backups'); toast(t('backup.created')); draw(); } catch (e) { msg.textContent = err(e.code); nowBtn.disabled = false; }
@@ -110,6 +113,16 @@ export async function backupTab({ body, alive, onLeave }) {
       msg.textContent = t('common.loading');
       try { await upload('/api/admin/backups/upload', f); toast(t('backup.created')); draw(); } catch (e) { msg.textContent = err(e.code === 'generic' ? 'bad_backup' : e.code); upIn.value = ''; }
     } });
+    const verifyBackup = async (name) => {
+      msg.textContent = t('backup.verifying');
+      try {
+        const v = await post(`/api/admin/backups/${encodeURIComponent(name)}/verify`);
+        msg.textContent = '';
+        mount(verifyBox, h('b', {}, v.ok ? t('backup.verifyOk') : t('backup.verifyBad')),
+          h('p', { class: 'small' }, t('backup.verifyRows', { users: v.rows.users ?? '–', games: v.rows.games ?? '–', fb: v.rows.feedback ?? '–', packs: v.files.packs, audio: v.files.audio })));
+        verifyBox.hidden = false;
+      } catch (e) { msg.textContent = err(e.code === 'generic' ? 'bad_backup' : e.code); }
+    };
     const askRestore = (b) => {
       const word = t('backup.confirmWord');
       const input = h('input', { id: 'bk-confirm', type: 'text', autocomplete: 'off', autocapitalize: 'characters', 'aria-label': word });
@@ -136,8 +149,9 @@ export async function backupTab({ body, alive, onLeave }) {
     const row = (b) => h('li', { class: 'card white packrow wrap' },
       h('div', { class: 'packname' }, h('b', {}, fmt(b.created)), h('div', { class: 'row tight' }, h('span', { class: 'badge soft' }, t(`backup.kind.${b.kind}`)), h('span', { class: 'small muted' }, `${mb(b.size)} MB`))),
       h('div', { class: 'row tight' }, h('a', { class: 'btn alt small', href: `/api/admin/backups/${b.name}`, download: b.name }, t('backup.download')),
+        h('button', { class: 'btn alt small', type: 'button', onclick: () => verifyBackup(b.name) }, t('backup.verify')),
         h('button', { class: 'btn alt small', type: 'button', onclick: () => askRestore(b) }, t('backup.restore')),
-        h('button', { class: 'btn danger small', type: 'button', onclick: async () => { if (confirm(t('admin.delConfirm'))) { try { await del(`/api/admin/backups/${b.name}`); draw(); } catch (e) { fail(e); } } } }, t('admin.del'))));
+        h('button', { class: 'btn danger small', type: 'button', onclick: async () => { if (await ask(t('admin.delConfirm'), { danger: true, okLabel: t('admin.del') })) { try { await del(`/api/admin/backups/${b.name}`); draw(); } catch (e) { fail(e); } } } }, t('admin.del'))));
     mount(body,
       h('p', {}, t('backup.intro')),
       h('form', { class: 'card white', onsubmit: async (e) => {
@@ -150,7 +164,7 @@ export async function backupTab({ body, alive, onLeave }) {
       h('p', { class: 'small' }, r.next ? t('backup.next', { when: fmt(r.next) }) : t('backup.never')),
       r.lastError ? h('p', { class: 'err' }, t('backup.lastError', { e: r.lastError })) : null,
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, t('backup.save')), nowBtn), msg),
-      restoreBox,
+      verifyBox, restoreBox,
       h('h2', {}, t('backup.list')),
       r.list.length ? h('ul', { class: 'plain' }, r.list.map(row)) : h('p', { class: 'muted' }, t('backup.none')),
       h('div', { class: 'field' }, h('label', { for: 'bk-up' }, t('backup.upload')), upIn),
@@ -172,6 +186,7 @@ export async function settingsTab({ body, app, alive }) {
   mount(body, h('div', { class: 'card white' }, chk('registration', t('admin.reg')), chk('allowSeed', t('admin.seed')), chk('allowExplicit', t('admin.explicit')),
     h('div', { class: 'field' }, h('label', { for: 'dt' }, t('admin.defaultTurn')), turn),
     h('div', { class: 'field' }, h('label', { for: 'am' }, t('admin.audioMax')), amax),
+    h('div', { class: 'field' }, h('label', { for: 'fk' }, t('admin.fbKeep')), h('input', { id: 'fk', type: 'number', min: '0', max: '3650', value: s.feedbackKeepDays ?? 365, onchange: (e) => save({ feedbackKeepDays: Number(e.target.value) }) }), h('div', { class: 'hint' }, t('admin.fbKeepHint'))),
     h('button', { class: 'btn alt', type: 'button', onclick: async () => { try { const p = await post('/api/admin/audio/prune'); pruneMsg.textContent = t('admin.pruned', { n: p.removed, mb: mb(p.bytes || 0) }); } catch (e) { fail(e); } } }, t('admin.prune')), pruneMsg),
   h('p', { class: 'muted small' }, r.builder ? t('admin.builderOn') : t('admin.noBuilder')),
   h('p', { class: 'muted small' }, t('admin.contact', { c: r.contact })));
@@ -182,7 +197,7 @@ export async function logTab({ body, alive }) {
   const { items } = await get('/api/admin/audit');
   if (!alive()) return;
   mount(body, h('h2', {}, t('log.title')), items.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('log.when'), t('log.who'), t('log.what'), t('log.detail')].map((x) => h('th', {}, x)))),
-    h('tbody', {}, items.map((a) => h('tr', {}, h('td', {}, fmt(a.ts)), h('td', {}, a.email || '–'), h('td', {}, h('code', {}, a.action)), h('td', { class: 'small' }, a.detail)))))) : h('p', { class: 'muted' }, t('log.none')));
+    h('tbody', {}, items.map((a) => h('tr', {}, h('td', {}, fmt(a.ts)), h('td', {}, a.user_id ? `#${a.user_id}` : t('log.system')), h('td', {}, h('code', {}, a.action)), h('td', { class: 'small' }, a.detail)))))) : h('p', { class: 'muted' }, t('log.none')));
 }
 
 // ---------- Om og versioner ----------

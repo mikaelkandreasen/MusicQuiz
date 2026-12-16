@@ -1,8 +1,9 @@
 # MusicQuiz. Ingen eksterne npm-pakker, så der er intet at installere.
 FROM node:24-alpine
+LABEL org.opencontainers.image.licenses="MIT AND LicenseRef-SAEM-Design" org.opencontainers.image.source="https://github.com/" org.opencontainers.image.title="MusicQuiz"
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
 WORKDIR /app
-COPY --chown=node:node package.json LICENSE CHANGELOG.md ./
+COPY --chown=node:node package.json LICENSE LICENSE-DESIGN.md CHANGELOG.md ./
 COPY --chown=node:node server ./server
 COPY --chown=node:node public ./public
 COPY --chown=node:node packs ./packs

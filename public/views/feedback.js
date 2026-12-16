@@ -14,7 +14,7 @@ export default function feedback({ main, app }) {
   const contact = h('input', { id: 'fb-contact', type: 'text', maxlength: '120', autocomplete: 'email', 'aria-describedby': 'fb-contact-h' });
   const trap = h('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' });
   const stars = h('div', { class: 'stars', role: 'radiogroup', 'aria-label': t('fb.rating') });
-  const drawStars = () => mount(stars, [1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(rating === n), 'aria-label': t('fb.stars', { n }), class: n <= rating ? 'on' : '', onclick: () => { rating = rating === n ? 0 : n; drawStars(); } }, '★')));
+  const drawStars = () => mount(stars, [1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(rating === n), 'aria-label': t('fb.stars', { n }), class: n === rating ? 'on' : '', onclick: () => { rating = rating === n ? 0 : n; drawStars(); } }, String(n))));
   drawStars();
   const first = KINDS.includes(q.get('kind')) ? q.get('kind') : 'idea';
   const kinds = KINDS.map((k) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'kind', value: k, checked: k === first }), h('span', {}, t(`fb.kind.${k}`))));

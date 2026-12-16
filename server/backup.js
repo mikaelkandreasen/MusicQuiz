@@ -193,4 +193,30 @@ class Scheduler {
   stop() { clearInterval(this.timer); }
 }
 
-module.exports = { NAME_RE, dirOf, list, create, prune, resolve, inspect, stage, applyPending, Scheduler };
+// Gendannelsestest: pak en backup ud i en midlertidig mappe, tjek databasens integritet og tæl indhold.
+// Rører aldrig live-data.
+async function verify(dataDir, zipPath, { knownSchema }) {
+  const { DatabaseSync } = require('node:sqlite');
+  const os = require('node:os');
+  const info = await inspect(zipPath, { knownSchema });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mq-verify-'));
+  const z = openZip(zipPath, { maxEntries: 20000 });
+  try {
+    const dbE = z.entries.find((e) => e.name === 'musicquiz.db');
+    const dest = path.join(tmp, 'musicquiz.db');
+    await z.extract(dbE, dest);
+    const db = new DatabaseSync(dest, { readOnly: true });
+    try {
+      const integrity = db.prepare('PRAGMA integrity_check').all().map((r) => Object.values(r)[0]);
+      const count = (t) => { try { return db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n; } catch { return null; } };
+      const ok = integrity.length === 1 && integrity[0] === 'ok';
+      return {
+        ok, integrity: integrity.slice(0, 3), schema: info.manifest.schema, created: info.manifest.created || null,
+        rows: { users: count('users'), games: count('games'), feedback: count('feedback'), audit: count('audit') },
+        files: { packs: info.entries.filter((e) => /^packs\/[^/]+\/pack\.yaml$/.test(e.name)).length, audio: info.entries.filter((e) => e.name.startsWith('audio/')).length },
+      };
+    } finally { db.close(); }
+  } finally { z.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+module.exports = { verify, NAME_RE, dirOf, list, create, prune, resolve, inspect, stage, applyPending, Scheduler };

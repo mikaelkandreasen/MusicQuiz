@@ -1,3 +1,7 @@
+This licence covers the program code only (MIT). The SAEM design (name, logo, icons,
+graphic elements and the stylesheets public/app.css and public/tokens.css) is proprietary
+and described in LICENSE-DESIGN.md. Fonts follow the SIL Open Font License 1.1.
+
 MIT License
 
 Copyright (c) 2026 Mikael Kældsø Andreasen

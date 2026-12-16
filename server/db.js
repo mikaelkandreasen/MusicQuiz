@@ -38,6 +38,16 @@ const MIGRATIONS = [
      action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
    CREATE INDEX audit_ts ON audit(ts);
    CREATE TABLE rooms (code TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL);`,
+  // v0.2.1: tofaktor, login-historik, ingen mailadresser i auditloggen
+  `ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE users ADD COLUMN recovery TEXT NOT NULL DEFAULT '[]';
+   CREATE TABLE logins (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user_id INTEGER, ip TEXT NOT NULL DEFAULT '',
+     geo TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '', method TEXT NOT NULL, ok INTEGER NOT NULL);
+   CREATE INDEX logins_ts ON logins(ts);
+   UPDATE audit SET email = '';
+   UPDATE audit SET detail = '' WHERE action IN ('user.status','user.delete','user.reset') AND detail LIKE '%@%';`,
 ];
 const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -100,7 +110,21 @@ function makeStore(db) {
     feedbackCounts: () => q('SELECT status, COUNT(*) AS n FROM feedback GROUP BY status').all(),
     updateFeedback: (id, status, note) => q('UPDATE feedback SET status = ?, note = ? WHERE id = ?').run(status, note, id),
     deleteFeedback: (id) => q('DELETE FROM feedback WHERE id = ?').run(id),
-    audit: (user, action, detail = '') => { try { q('INSERT INTO audit (ts, user_id, email, action, detail) VALUES (?,?,?,?,?)').run(Date.now(), user?.id ?? null, user?.email || '', action, String(detail).slice(0, 300)); q('DELETE FROM audit WHERE ts < ?').run(Date.now() - 180 * 86400000); } catch { /* log må aldrig vælte et kald */ } },
+    audit: (user, action, detail = '') => { try { q('INSERT INTO audit (ts, user_id, email, action, detail) VALUES (?,?,?,?,?)').run(Date.now(), user?.id ?? null, '', action, String(detail).slice(0, 300)); q('DELETE FROM audit WHERE ts < ?').run(Date.now() - 180 * 86400000); } catch { /* log må aldrig vælte et kald */ } },
+    // Tofaktor og login-historik
+    setTotpSecret: (id, secret) => q("UPDATE users SET totp_secret = ?, totp_on = 0, totp_step = 0, recovery = '[]' WHERE id = ?").run(secret, id),
+    enableTotp: (id, hashes) => q('UPDATE users SET totp_on = 1, recovery = ? WHERE id = ?').run(JSON.stringify(hashes), id),
+    disableTotp: (id) => q("UPDATE users SET totp_on = 0, totp_secret = '', totp_step = 0, recovery = '[]' WHERE id = ?").run(id),
+    setTotpStep: (id, step) => q('UPDATE users SET totp_step = ? WHERE id = ?').run(step, id),
+    setRecovery: (id, hashes) => q('UPDATE users SET recovery = ? WHERE id = ?').run(JSON.stringify(hashes), id),
+    addLogin: (userId, ip, geo, ua, method, ok) => { try { q('INSERT INTO logins (ts, user_id, ip, geo, ua, method, ok) VALUES (?,?,?,?,?,?,?)').run(Date.now(), userId ?? null, String(ip).slice(0, 60), String(geo || '').slice(0, 8), String(ua || '').slice(0, 200), method, ok ? 1 : 0); q('DELETE FROM logins WHERE ts < ?').run(Date.now() - 90 * 86400000); } catch { /* log må aldrig vælte et kald */ } },
+    listLogins: (limit = 200) => q('SELECT l.*, u.email FROM logins l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.ts DESC, l.id DESC LIMIT ?').all(limit),
+    loginsByIp: () => q('SELECT ip, COUNT(*) AS n, SUM(ok = 0) AS failed, MAX(ts) AS last FROM logins WHERE ts > ? GROUP BY ip ORDER BY last DESC LIMIT 50').all(Date.now() - 30 * 86400000),
+    // Persondata
+    purgeFeedbackContacts: (days) => (days > 0 ? q("UPDATE feedback SET contact = '' WHERE contact != '' AND created_at < ?").run(Date.now() - days * 86400000).changes : 0),
+    findPersonal: (needle) => ({ users: q('SELECT id, role, status FROM users WHERE email = ?').all(needle), feedback: q('SELECT COUNT(*) AS n FROM feedback WHERE lower(contact) LIKE ?').get(`%${needle.replace(/[%_]/g, '')}%`).n }),
+    erasePersonal: (needle) => { const f = q('DELETE FROM feedback WHERE lower(contact) LIKE ?').run(`%${needle.replace(/[%_]/g, '')}%`).changes; const us = q("SELECT id FROM users WHERE email = ? AND role != 'owner'").all(needle); for (const u of us) { q('DELETE FROM sessions WHERE user_id = ?').run(u.id); q('DELETE FROM logins WHERE user_id = ?').run(u.id); q('DELETE FROM users WHERE id = ?').run(u.id); } return { users: us.length, feedback: f }; },
+    quickCheck: () => db.prepare('PRAGMA quick_check').all().map((r) => Object.values(r)[0]),
     listAudit: (limit = 200) => q('SELECT * FROM audit ORDER BY ts DESC, id DESC LIMIT ?').all(limit),
     saveRoom: (code, json) => q('INSERT INTO rooms (code, json, updated) VALUES (?,?,?) ON CONFLICT(code) DO UPDATE SET json = excluded.json, updated = excluded.updated').run(code, json, Date.now()),
     dropRoom: (code) => q('DELETE FROM rooms WHERE code = ?').run(code),

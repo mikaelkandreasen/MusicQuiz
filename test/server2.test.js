@@ -320,7 +320,7 @@ test('mine rooms, closing, password reset, audit log, changelog and about', asyn
   for (const a of ['login', 'audio.upload', 'pack.save', 'backup.create', 'backup.restored']) assert.ok(audit.includes(a), a);
   assert.match((await call('GET', '/api/changelog', null, { cookies: {} })).data, /^# /m);
   const about = (await call('GET', '/api/admin/about')).data;
-  assert.equal(about.schema, 2);
+  assert.equal(about.schema, require('../server/db').SCHEMA_VERSION);
   assert.ok(about.audioFiles >= 1);
   const pr = (await call('POST', '/api/admin/audio/prune', {})).data;
   assert.equal(pr.removed, 0, 'brugte filer ryddes ikke');

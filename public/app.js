@@ -83,8 +83,8 @@ async function route() {
   }
 }
 
-export function go(path) {
-  if (app.guard && !app.guard()) return;
+export async function go(path) {
+  if (app.guard && !(await app.guard())) return;
   history.pushState(null, '', path);
   route();
   window.scrollTo(0, 0);
